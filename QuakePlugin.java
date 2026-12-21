@@ -45,6 +45,7 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -362,6 +363,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
             if (!inMatch.contains(id)) {
                 continue;
             }
+            keepHoeOnly(p);
             double shotDone = (now - lastShot.getOrDefault(id, 0L)) / (double) SHOT_DELAY_MS;
             p.setExp((float) Math.max(0.0, Math.min(1.0, shotDone)));
 
@@ -528,6 +530,21 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         return hoe;
     }
 
+    // Some maps hand out their own bow. In a match the hoe is the only weapon.
+    void keepHoeOnly(Player p) {
+        PlayerInventory inv = p.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack item = inv.getItem(i);
+            if (item != null && (item.getType() == Material.BOW || item.getType() == Material.CROSSBOW)) {
+                inv.setItem(i, null);
+            }
+        }
+        if (!isHoe(inv.getItem(0))) {
+            inv.setItem(0, makeHoe());
+            inv.setHeldItemSlot(0);
+        }
+    }
+
     boolean isHoe(ItemStack item) {
         return item != null && item.getType().name().endsWith("_HOE");
     }
@@ -632,9 +649,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         if (state != State.RUNNING || !inMatch.contains(p.getUniqueId())) {
             return;
         }
-        if (isHoe(p.getInventory().getItemInMainHand())) {
-            dash(p);
-        }
+        dash(p);
     }
 
     void shoot(Player p) {
@@ -666,8 +681,8 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         lastDash.put(p.getUniqueId(), now);
 
         Vector v = p.getEyeLocation().getDirection().multiply(DASH_POWER);
-        if (v.getY() < 0.2 && p.isOnGround()) {
-            v.setY(0.2);
+        if (v.getY() < 0.4 && p.isOnGround()) {
+            v.setY(0.4);
         }
         p.setVelocity(v);
         p.setFallDistance(0);
