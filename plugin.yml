@@ -3,3 +3,13 @@ version: 1.0
 main: com.quake.QuakePlugin
 api-version: '1.21'
 description: Fast hoe-and-arrow Quake arena
+
+commands:
+  quake:
+    description: Quake arena commands
+    usage: /quake ready
+
+permissions:
+  quake.admin:
+    description: Start, stop and set lobby
+    default: op
