@@ -84,6 +84,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
     static final boolean SNEAK_DASH = true;        // true = the sneak button also dashes (handy on phones)
     static final long SPAWN_PROTECTION_MS = 3000;  // safe time after respawn
     static final int ARENA_RADIUS = 40;            // arena size around world spawn
+    static final int BOUNDARY_RADIUS = 150;        // go farther than this from world spawn and you are brought back
     static final int FEED_TICKS = 80;              // kill feed line stays 4 seconds (20 ticks = 1 sec)
     static final NamedTextColor KILLER_COLOR = NamedTextColor.BLACK;
     static final NamedTextColor VICTIM_COLOR = NamedTextColor.RED;
@@ -99,6 +100,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
     int countdownLeft = COUNTDOWN_SECONDS;
 
     final Map<UUID, Integer> kills = new HashMap<>();
+    final Map<UUID, Integer> streaks = new HashMap<>();   // kills in a row without dying
     final Map<UUID, Long> lastShot = new HashMap<>();
     final Map<UUID, Long> lastDash = new HashMap<>();
     final Map<UUID, Long> protectedUntil = new HashMap<>();
@@ -332,7 +334,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
                 }
                 Location l = p.getLocation();
                 if (l.getWorld() != c.getWorld()
-                        || Math.hypot(l.getX() - c.getX(), l.getZ() - c.getZ()) > ARENA_RADIUS + 15
+                        || Math.hypot(l.getX() - c.getX(), l.getZ() - c.getZ()) > BOUNDARY_RADIUS
                         || l.getY() < c.getY() - 60) {
                     respawn(p);
                 }
@@ -384,9 +386,16 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         if (state == State.RUNNING) {
             String time = String.format("%d:%02d", timeLeft / 60, timeLeft % 60);
             objective.displayName(Component.text("QUAKE  " + time, NamedTextColor.GOLD, TextDecoration.BOLD));
+            int best = 0;
+            for (UUID id : inMatch) {
+                best = Math.max(best, kills.getOrDefault(id, 0));
+            }
             for (Player p : Bukkit.getOnlinePlayers()) {
                 if (inMatch.contains(p.getUniqueId())) {
-                    objective.getScore(p.getName()).setScore(kills.getOrDefault(p.getUniqueId(), 0));
+                    int score = kills.getOrDefault(p.getUniqueId(), 0);
+                    objective.getScore(p.getName()).setScore(score);
+                    // Leader glow: whoever has the most kills shines (ties all shine)
+                    p.setGlowing(best > 0 && score == best);
                 }
             }
         } else {
@@ -403,6 +412,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         ready.clear();
         inMatch.clear();
         kills.clear();
+        streaks.clear();
         lastShot.clear();
         lastDash.clear();
         timeLeft = MATCH_SECONDS;
@@ -475,6 +485,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         ready.clear();
         inMatch.clear();
         kills.clear();
+        streaks.clear();
         for (BossBar b : feed) {
             Bukkit.getServer().hideBossBar(b);
         }
@@ -493,6 +504,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
 
     // ================= PLAYER SETUP =================
     void toLobby(Player p) {
+        p.setGlowing(false);
         p.setScoreboard(board);
         p.setGameMode(GameMode.ADVENTURE);
         p.getInventory().clear();
@@ -738,9 +750,36 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         kills.merge(killer.getUniqueId(), 1, Integer::sum);
         burst(victim.getLocation().add(0, 1, 0));
         addFeed(killer.getName(), victim.getName());
+        countStreak(killer, victim);
         killer.playSound(killer.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);
         respawn(victim);
         updateBoard();
+    }
+
+    // Announces 3, 5, 7 and 10+ kills in a row, and who ended a streak.
+    void countStreak(Player killer, Player victim) {
+        Integer lost = streaks.remove(victim.getUniqueId());
+        if (lost != null && lost >= 3) {
+            broadcast(killer.getName() + " ended " + victim.getName() + "'s streak of " + lost + "!", NamedTextColor.AQUA);
+        }
+
+        int streak = streaks.merge(killer.getUniqueId(), 1, Integer::sum);
+        String title;
+        if (streak == 3) {
+            title = "is on a KILLING SPREE";
+        } else if (streak == 5) {
+            title = "is on a RAMPAGE";
+        } else if (streak == 7) {
+            title = "is UNSTOPPABLE";
+        } else if (streak >= 10) {
+            title = "is GODLIKE";
+        } else {
+            return;
+        }
+        broadcast(killer.getName() + " " + title + "! (" + streak + " kills in a row)", NamedTextColor.GOLD);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.4f, 1.4f);
+        }
     }
 
     // Big firework rocket burst on the dead player, random bright colors.
@@ -803,6 +842,7 @@ public class QuakePlugin extends JavaPlugin implements Listener {
         Player p = e.getPlayer();
         UUID id = p.getUniqueId();
         kills.remove(id);
+        streaks.remove(id);
         lastShot.remove(id);
         lastDash.remove(id);
         protectedUntil.remove(id);
